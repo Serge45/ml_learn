@@ -1,87 +1,91 @@
 # MNIST From Scratch (Pure NumPy)
 
-一個完全使用 **純 NumPy** 從零手刻的 MNIST 手寫數字辨識專案——不依賴 PyTorch 或 TensorFlow，包含前後向傳播算子、資料批次載入、訓練與評估腳本、數值梯度驗證測試，以及一個免額外套件的本地 Web GUI 視覺化工具。
+English | [繁體中文](README.zh-TW.md)
+
+A pure **NumPy** implementation of an MNIST handwritten digit classifier built from scratch—no PyTorch or TensorFlow. Includes forward/backward neural network operators, batch data loading, training & evaluation scripts, numerical gradient verification tests, and a zero-dependency local Web GUI for visualizing predictions and learned weights.
 
 ---
 
-## ✨ 專案亮點
+## ✨ Highlights
 
-* **手刻神經網路算子**：實作 `Linear`、`ReLU` 與數值穩定版 `SoftmaxCrossEntropy` 的 `forward` / `backward`，並附完整矩陣微分推導註解。
-* **完整訓練與評估流程**：支援訓練集 / 驗證集 / 測試集切分，驗證準確率達標（`> 0.97`）時自動儲存權重至 `model/`（實測 Test Accuracy 約 **97.61%**）。
-* **嚴謹的單元測試**：使用 `pytest` 與中央差分（Numerical Gradient Checking）驗證每一層與端到端 MLP 的梯度正確性（共 18 項測試）。
-* **互動式本地 Web GUI**：基於 Python 內建 `http.server` 與 HTML5 Canvas，無需安裝任何 GUI 框架即可：
-  * 瀏覽 10,000 筆 Test 影像、預測結果與 Softmax 機率分佈（支援鍵盤切換、隨機抽樣與「只看預測錯誤」模式）。
-  * **權重特徵視覺化**：還原 `Linear(784, 128)` 隱藏神經元權重與 `W1 @ W2` 類別綜合模板，直觀觀察模型學到的筆畫與邊緣特徵。
+* **Handcrafted Operators**: Implements `Linear`, `ReLU`, and numerically stable `SoftmaxCrossEntropy` with `forward` / `backward` passes and full matrix-calculus derivation notes.
+* **End-to-End Training & Evaluation**: Supports train / validation / test splits and automatically saves weights to `model/` when validation accuracy exceeds `0.97` (achieving **97.61%** test accuracy).
+* **Rigorous Unit Tests**: Uses `pytest` with central-difference numerical gradient checking to verify every layer and the end-to-end MLP (18 tests total).
+* **Interactive Local Web GUI**: Powered by Python's built-in `http.server` and HTML5 Canvas (zero extra GUI dependencies):
+  * Browse all 10,000 test images with predicted labels and Softmax probability distributions (supports keyboard navigation, random sampling, and an "Errors Only" filter).
+  * **Weight Feature Visualization**: Renders all 128 hidden neuron filters (`Linear(784, 128)`) and composite class templates (`W1 @ W2`) as 28×28 maps to inspect learned strokes and patterns.
 
 ---
 
-## 📁 目錄結構
+## 📁 Project Structure
 
 ```text
 ml_learn/
 ├── dataset/
-│   └── mnist.npz          # MNIST 資料集 (train: 50,000 / val: 10,000 / test: 10,000)
+│   └── mnist.npz          # MNIST dataset (train: 50,000 / val: 10,000 / test: 10,000)
 ├── mnist/
-│   ├── ops.py             # Linear, ReLU, SoftmaxCrossEntropy 實作
-│   ├── data.py            # Data enum 與 batch_iterator
-│   ├── train.py           # 訓練、驗證與 save_model / load_model
-│   ├── test.py            # 測試集評估腳本
-│   └── app.py             # 本地 Web GUI（預測檢視 + 權重特徵視覺化）
-├── model/                 # 訓練後儲存的 .npy 權重（已列入 .gitignore）
+│   ├── ops.py             # Linear, ReLU, SoftmaxCrossEntropy implementations
+│   ├── data.py            # Data enum and batch_iterator
+│   ├── train.py           # Training, validation, and save_model / load_model
+│   ├── test.py            # Test set evaluation script
+│   └── app.py             # Local Web GUI (prediction viewer + weight visualization)
+├── model/                 # Saved .npy weights after training (gitignored)
 ├── tests/
-│   ├── test_ops.py        # 算子與端到端數值梯度測試
-│   ├── test_data.py       # 資料批次與 shuffle 測試
-│   └── test_train.py      # 模型存取、訓練收斂與 softmax 測試
+│   ├── test_ops.py        # Operator & end-to-end numerical gradient checks
+│   ├── test_data.py       # Data split & shuffle tests
+│   └── test_train.py      # Model save/load, training convergence & softmax tests
 ├── pytest.ini
+├── README.md
+├── README.zh-TW.md
 └── .gitignore
 ```
 
 ---
 
-## 🚀 快速開始
+## 🚀 Quick Start
 
-### 1. 環境需求
+### 1. Prerequisites
 * Python 3.10+
-* `numpy`、`pytest`
+* `numpy`, `pytest`
 
 ```bash
 python3 -m venv venv
 venv/bin/pip install numpy pytest
 ```
 
-> 請確認 `dataset/mnist.npz` 已放置於專案根目錄的 `dataset/` 下（內含 `training_images`、`training_labels`、`validation_images`、`validation_labels`、`test_images`、`test_labels`）。
+> Make sure `dataset/mnist.npz` is placed under `dataset/` at the project root (containing `training_images`, `training_labels`, `validation_images`, `validation_labels`, `test_images`, and `test_labels`).
 
-### 2. 訓練模型
-從專案根目錄執行（`Linear(784, 128) -> ReLU -> Linear(128, 10)`，共 10 個 epochs）：
+### 2. Train the Model
+Run from the project root (`Linear(784, 128) -> ReLU -> Linear(128, 10)`, 10 epochs):
 
 ```bash
 venv/bin/python mnist/train.py
 ```
 
-訓練完成後若驗證集準確率高於 `0.97`，會自動將權重存至 `model/`。
+If validation accuracy exceeds `0.97`, the trained weights are saved to `model/`.
 
-### 3. 測試集評估
+### 3. Evaluate on Test Set
 ```bash
 venv/bin/python mnist/test.py
 ```
 
-### 4. 啟動視覺化 GUI
+### 4. Launch the Web GUI Viewer
 ```bash
 venv/bin/python mnist/app.py
 ```
-啟動後用瀏覽器開啟 `http://127.0.0.1:8000`：
-* **Test 樣本與預測**：可使用 `←` / `→` 切換圖片、`R` 隨機抽樣，或開啟「只看預測錯誤」進行錯誤分析。
-* **權重特徵視覺化**：切換分頁即可查看 0–9 類別綜合模板與 128 個隱藏神經元的 28×28 權重圖。
+Open `http://127.0.0.1:8000` in your browser:
+* **Test Samples & Predictions**: Use `←` / `→` to navigate, `R` for a random sample, or toggle "Errors Only" for error analysis.
+* **Weight Visualization**: Switch tabs to inspect the 0–9 class templates and all 128 hidden neuron 28×28 weight maps.
 
 ---
 
-## 🧪 執行測試
+## 🧪 Running Tests
 
 ```bash
 venv/bin/pytest -v
 ```
 
-測試涵蓋：
-* `Linear`、`ReLU`、`SoftmaxCrossEntropy` 及雙層 MLP 的中央差分梯度檢查
-* `Data.TRAIN` / `Data.VALIDATION` / `Data.TEST` 批次形狀、尾端截斷與 `shuffle` 行為
-* `save_model` / `load_model` 存取一致性與小型訓練收斂驗證
+Test coverage includes:
+* Central-difference numerical gradient checks for `Linear`, `ReLU`, `SoftmaxCrossEntropy`, and the 2-layer MLP
+* `Data.TRAIN` / `Data.VALIDATION` / `Data.TEST` batch shapes, tail-batch handling, and shuffling
+* `save_model` / `load_model` consistency and synthetic training convergence
