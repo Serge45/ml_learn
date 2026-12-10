@@ -1,9 +1,17 @@
 import numpy as np
+from enum import Enum
 
-def batch_iterator(batch_size: int = 32, shuffle: bool = True):
+class Data(Enum):
+    TRAIN = 0
+    VALIDATION = 1
+    TEST = 2
+
+
+def batch_iterator(batch_size: int = 32, shuffle: bool = True, data_type: Data = Data.TRAIN):
     with np.load('dataset/mnist.npz') as data:
-        images = data['training_images']
-        labels = data['training_labels']
+        data_key_map = {Data.TRAIN: 'training', Data.VALIDATION: 'validation', Data.TEST: 'test'}
+        images = data[f'{data_key_map[data_type]}_images']
+        labels = data[f'{data_key_map[data_type]}_labels']
         num_samples: int = images.shape[0]
         indices = np.arange(num_samples)
 
