@@ -226,6 +226,25 @@ HTML_PAGE = """<!DOCTYPE html>
       font-size: 0.75rem;
       color: var(--muted);
     }
+    .chart-wrap {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    #history-canvas {
+      width: 100%;
+      height: 320px;
+      border: none;
+      background: transparent;
+      image-rendering: auto;
+    }
+    .history-empty {
+      color: var(--muted);
+      padding: 24px 0;
+      text-align: center;
+      font-size: 0.95rem;
+    }
     input[type="number"] {
       width: 90px;
       padding: 7px 10px;
@@ -244,6 +263,7 @@ HTML_PAGE = """<!DOCTYPE html>
       <div class="tabs">
         <button class="tab-btn active" id="tab-samples">Test 樣本與預測</button>
         <button class="tab-btn" id="tab-weights">權重特徵視覺化</button>
+        <button class="tab-btn" id="tab-history">訓練曲線</button>
       </div>
       <div class="stats" id="stats">載入中...</div>
     </header>
@@ -294,6 +314,19 @@ HTML_PAGE = """<!DOCTYPE html>
       <p class="weights-desc">每個 28×28 小圖代表一個隱藏神經元學到的筆畫 / 邊緣偵測器。</p>
       <div class="filter-grid" id="filter-grid"></div>
     </div>
+
+    <div id="view-history" class="hidden weights-section">
+      <h2>Training vs Validation Accuracy</h2>
+      <p class="weights-desc" id="history-summary">比較每個 Epoch 的訓練與驗證準確率變化。</p>
+      <div class="legend">
+        <span><i class="legend-dot" style="background:#38bdf8"></i>Training Accuracy</span>
+        <span><i class="legend-dot" style="background:#22c55e"></i>Validation Accuracy</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="history-canvas" width="700" height="320"></canvas>
+        <div id="history-empty" class="history-empty hidden">找不到 model/history.json，請先執行 <code>venv/bin/python mnist/train.py</code>。</div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -309,14 +342,17 @@ HTML_PAGE = """<!DOCTYPE html>
     const errToggleBtn = document.getElementById("err-toggle");
     const viewSamples = document.getElementById("view-samples");
     const viewWeights = document.getElementById("view-weights");
+    const viewHistory = document.getElementById("view-history");
     const tabSamples = document.getElementById("tab-samples");
     const tabWeights = document.getElementById("tab-weights");
+    const tabHistory = document.getElementById("tab-history");
 
     let currentPos = 0;
     let totalSamples = 10000;
     let errorIndices = [];
     let errorsOnly = false;
     let weightsLoaded = false;
+    let historyLoaded = false;
 
     function drawWeightMap(targetCanvas, weights) {
       const c = targetCanvas.getContext("2d");
@@ -384,19 +420,112 @@ HTML_PAGE = """<!DOCTYPE html>
       weightsLoaded = true;
     }
 
-    tabSamples.onclick = () => {
-      tabSamples.classList.add("active");
-      tabWeights.classList.remove("active");
-      viewSamples.classList.remove("hidden");
-      viewWeights.classList.add("hidden");
-    };
+    function drawHistoryChart(history) {
+      const hCanvas = document.getElementById("history-canvas");
+      const hCtx = hCanvas.getContext("2d");
+      const W = hCanvas.width;
+      const H = hCanvas.height;
+      const pad = { top: 20, right: 24, bottom: 36, left: 52 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      hCtx.clearRect(0, 0, W, H);
+
+      const allVals = history.flatMap((d) => [d.train_acc, d.val_acc]);
+      const minY = Math.max(0, Math.floor(Math.min(...allVals) * 20) / 20 - 0.02);
+      const maxY = 1.0;
+      const xCount = Math.max(1, history.length - 1);
+
+      const toX = (i) => pad.left + (history.length === 1 ? plotW / 2 : (i / xCount) * plotW);
+      const toY = (v) => pad.top + ((maxY - v) / (maxY - minY || 1)) * plotH;
+
+      hCtx.strokeStyle = "#334155";
+      hCtx.fillStyle = "#94a3b8";
+      hCtx.font = "12px sans-serif";
+      hCtx.lineWidth = 1;
+
+      const ticks = 5;
+      for (let t = 0; t <= ticks; t++) {
+        const val = minY + ((maxY - minY) * t) / ticks;
+        const y = toY(val);
+        hCtx.beginPath();
+        hCtx.moveTo(pad.left, y);
+        hCtx.lineTo(W - pad.right, y);
+        hCtx.stroke();
+        hCtx.textAlign = "right";
+        hCtx.fillText(`${(val * 100).toFixed(1)}%`, pad.left - 8, y + 4);
+      }
+
+      hCtx.textAlign = "center";
+      history.forEach((d, i) => {
+        if (history.length <= 12 || i % 2 === 0 || i === history.length - 1) {
+          hCtx.fillText(`${d.epoch}`, toX(i), H - 12);
+        }
+      });
+
+      function drawLine(key, color) {
+        hCtx.strokeStyle = color;
+        hCtx.fillStyle = color;
+        hCtx.lineWidth = 2.5;
+        hCtx.beginPath();
+        history.forEach((d, i) => {
+          const x = toX(i);
+          const y = toY(d[key]);
+          if (i === 0) hCtx.moveTo(x, y);
+          else hCtx.lineTo(x, y);
+        });
+        hCtx.stroke();
+        history.forEach((d, i) => {
+          hCtx.beginPath();
+          hCtx.arc(toX(i), toY(d[key]), 3.5, 0, Math.PI * 2);
+          hCtx.fill();
+        });
+      }
+
+      drawLine("train_acc", "#38bdf8");
+      drawLine("val_acc", "#22c55e");
+    }
+
+    async function loadHistory() {
+      if (historyLoaded) return;
+      const res = await fetch("/api/history");
+      const data = await res.json();
+      const history = data.history || [];
+      const hCanvas = document.getElementById("history-canvas");
+      const emptyEl = document.getElementById("history-empty");
+      const summaryEl = document.getElementById("history-summary");
+
+      if (history.length === 0) {
+        hCanvas.classList.add("hidden");
+        emptyEl.classList.remove("hidden");
+      } else {
+        hCanvas.classList.remove("hidden");
+        emptyEl.classList.add("hidden");
+        const last = history[history.length - 1];
+        const bestVal = Math.max(...history.map((d) => d.val_acc));
+        summaryEl.textContent = `共 ${history.length} 個 Epochs｜最終 Train Acc: ${(last.train_acc * 100).toFixed(2)}%｜最高 Val Acc: ${(bestVal * 100).toFixed(2)}%`;
+        drawHistoryChart(history);
+      }
+      historyLoaded = true;
+    }
+
+    function switchTab(activeBtn, activeView) {
+      [tabSamples, tabWeights, tabHistory].forEach((b) => b.classList.remove("active"));
+      [viewSamples, viewWeights, viewHistory].forEach((v) => v.classList.add("hidden"));
+      activeBtn.classList.add("active");
+      activeView.classList.remove("hidden");
+    }
+
+    tabSamples.onclick = () => switchTab(tabSamples, viewSamples);
 
     tabWeights.onclick = async () => {
-      tabWeights.classList.add("active");
-      tabSamples.classList.remove("active");
-      viewWeights.classList.remove("hidden");
-      viewSamples.classList.add("hidden");
+      switchTab(tabWeights, viewWeights);
       await loadWeights();
+    };
+
+    tabHistory.onclick = async () => {
+      switchTab(tabHistory, viewHistory);
+      await loadHistory();
     };
 
     function getActiveTotal() {
@@ -574,6 +703,16 @@ def make_handler(state: dict):
                         "class_templates": np.round(class_templates, 4).tolist(),
                     }
                 )
+                return
+
+            if parsed.path == "/api/history":
+                history_path = Path("model/history.json")
+                if history_path.exists():
+                    with open(history_path, "r", encoding="utf-8") as f:
+                        history = json.load(f)
+                else:
+                    history = []
+                self._send_json({"history": history})
                 return
 
             if parsed.path == "/api/sample":

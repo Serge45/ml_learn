@@ -1,3 +1,4 @@
+import json
 import numpy as np
 from data import batch_iterator, Data
 from ops import Linear, ReLU, SoftmaxCrossEntropy
@@ -33,7 +34,16 @@ if __name__ == '__main__':
 
     batch_size = 32
     step = 0.1
+    min_step = 1e-4
+    lr_patience = 2
+    lr_factor = 0.5
+    early_stop_patience = 5
+
     epochs = 20
+    best_acc = 0.0
+    no_improve_epochs = 0
+    lr_no_improve = 0
+    history = []
 
     for epoch in range(epochs):
         train_loss = 0
@@ -60,17 +70,50 @@ if __name__ == '__main__':
         print(f'Epoch {epoch}, Batch {n // batch_size - 1}:')
         print(f"Training result: Loss = {train_loss / n}, Accuracy = {train_acc / n}")
 
-    validation_acc = 0
-    val_n = 0
-    for labels, images in batch_iterator(batch_size, Data.VALIDATION):
-        x = images
-        for layer in model:
-            x = layer.forward(x)
-        validation_acc += np.sum(np.argmax(x, axis=1) == labels)
-        val_n += len(labels)
-    
-    acc = validation_acc / val_n
-    print(f"Validation result: Accuracy = {acc}")
+        validation_acc = 0
+        val_n = 0
+        for labels, images in batch_iterator(batch_size=batch_size, data_type=Data.VALIDATION):
+            x = images
+            for layer in model:
+                x = layer.forward(x)
+            validation_acc += np.sum(np.argmax(x, axis=1) == labels)
+            val_n += len(labels)
+        
+        acc = validation_acc / val_n
+        epoch_train_loss = float(train_loss / n)
+        epoch_train_acc = float(train_acc / n)
+        print(f"Validation result: Accuracy = {acc}, best_acc = {best_acc}")
 
-    if acc > 0.97:
-        save_model(model, Path('model'))
+        history.append(
+            {
+                "epoch": epoch,
+                "train_loss": epoch_train_loss,
+                "train_acc": epoch_train_acc,
+                "val_acc": float(acc),
+                "lr": float(step),
+            }
+        )
+
+        if acc > best_acc:
+            best_acc = acc
+            no_improve_epochs = 0
+            lr_no_improve = 0
+            if acc > 0.97:
+                save_model(model, Path('model'))
+        else:
+            no_improve_epochs += 1
+            lr_no_improve += 1
+
+            if lr_no_improve >= lr_patience and step > min_step:
+                step = max(min_step, step * lr_factor)
+                lr_no_improve = 0
+                print(f"Validation did not improve for {lr_patience} epochs; reducing step to {step}")
+
+            if no_improve_epochs >= early_stop_patience:
+                print(f"Early stopping triggered at epoch {epoch} (best_acc = {best_acc})")
+                break
+
+    model_dir = Path('model')
+    model_dir.mkdir(parents=True, exist_ok=True)
+    with open(model_dir / 'history.json', 'w', encoding='utf-8') as f:
+        json.dump(history, f, indent=2)
