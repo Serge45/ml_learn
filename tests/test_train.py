@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 MNIST_DIR = str(Path(__file__).resolve().parent.parent / "mnist")
 if MNIST_DIR not in sys.path:
@@ -9,7 +10,7 @@ if MNIST_DIR not in sys.path:
 
 from app import softmax
 from ops import Linear, ReLU, SoftmaxCrossEntropy
-from train import load_model, save_model
+from train import SGD, Adam, AdamW, load_model, save_model
 
 
 def test_save_and_load_model(tmp_path: Path):
@@ -36,14 +37,22 @@ def test_save_and_load_model(tmp_path: Path):
     np.testing.assert_array_equal(restored[2].b, model[2].b)
 
 
-def test_training_loop_reduces_loss():
+@pytest.mark.parametrize(
+    ("opt_cls", "lr"),
+    [
+        (SGD, 0.2),
+        (Adam, 0.05),
+        (AdamW, 0.05),
+    ],
+)
+def test_training_loop_reduces_loss(opt_cls, lr):
     np.random.seed(123)
     x = np.random.randn(16, 10)
     y = np.random.randint(0, 3, size=16)
 
     model = [Linear(10, 8), ReLU(), Linear(8, 3)]
     criterion = SoftmaxCrossEntropy()
-    lr = 0.2
+    optimizer = opt_cls(model, lr=lr)
 
     losses = []
     for _ in range(40):
@@ -53,14 +62,33 @@ def test_training_loop_reduces_loss():
         loss = criterion.forward(out, y)
         losses.append(loss)
 
-        grad = criterion.backward()
-        for layer in reversed(model):
-            grad = layer.backward(grad)
-            if isinstance(layer, Linear):
-                layer.w -= lr * layer.dw
-                layer.b -= lr * layer.db
+        optimizer.step(criterion.backward())
 
     assert losses[-1] < losses[0] * 0.5
+
+
+def test_adamw_weight_decay_shrinks_weights_more_than_adam():
+    np.random.seed(7)
+    x = np.random.randn(8, 6)
+    y = np.zeros(8, dtype=int)
+
+    model_adam = [Linear(6, 3)]
+    model_adamw = [Linear(6, 3)]
+    model_adamw[0].w = model_adam[0].w.copy()
+    model_adamw[0].b = model_adam[0].b.copy()
+
+    opt_adam = Adam(model_adam, lr=0.05)
+    opt_adamw = AdamW(model_adamw, lr=0.05, weight_decay=0.5)
+    c1, c2 = SoftmaxCrossEntropy(), SoftmaxCrossEntropy()
+
+    c1.forward(model_adam[0].forward(x), y)
+    c2.forward(model_adamw[0].forward(x), y)
+
+    opt_adam.step(c1.backward())
+    opt_adamw.step(c2.backward())
+
+    assert np.linalg.norm(model_adamw[0].w) < np.linalg.norm(model_adam[0].w)
+    np.testing.assert_allclose(model_adamw[0].b, model_adam[0].b)
 
 
 def test_app_softmax_properties():
